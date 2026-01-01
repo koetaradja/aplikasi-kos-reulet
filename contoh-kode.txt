@@ -1,0 +1,872 @@
+import React, { useState, useMemo } from 'react';
+import { 
+  Home, Wallet, Wrench, User, Calendar, DollarSign, X, Check, Plus, Trash2, 
+  LayoutGrid, Wind, Sun, Moon, AlertTriangle, Bed, Upload, FileText, 
+  PieChart, Filter, Search, MapPin, Heart, ArrowUpRight, MoreHorizontal, Phone, Users, Clock, Camera, Image as ImageIcon
+} from 'lucide-react';
+
+// --- Utility Functions ---
+const formatRupiah = (number) => {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+  }).format(number);
+};
+
+const formatDate = (dateString) => {
+  if (!dateString) return '-';
+  return new Date(dateString).toLocaleDateString('id-ID', {
+    day: 'numeric', month: 'short', year: 'numeric'
+  });
+};
+
+const calculateMonthsLate = (startDate, paidUntilDate) => {
+  if (!startDate) return 0;
+  const start = new Date(startDate);
+  const paidUntil = paidUntilDate ? new Date(paidUntilDate) : start;
+  const now = new Date();
+  const diffTime = Math.abs(now - paidUntil);
+  return Math.ceil(diffTime / (1000 * 60 * 60 * 24 * 30)); 
+};
+
+// --- Components ---
+
+const DonutChart = ({ data, colors, textColor, centerLabel, centerSubLabel }) => {
+  const total = data.reduce((acc, curr) => acc + curr.value, 0);
+  let startAngle = 0;
+
+  return (
+    <div className="flex flex-col items-center justify-center relative">
+      <svg width="140" height="140" viewBox="0 0 140 140" className="rotate-[-90deg]">
+        {data.map((item, index) => {
+          const sliceAngle = (item.value / total) * 360;
+          if (isNaN(sliceAngle)) return null;
+          
+          const endAngle = startAngle + sliceAngle;
+          const x1 = 70 + 60 * Math.cos(Math.PI * startAngle / 180);
+          const y1 = 70 + 60 * Math.sin(Math.PI * startAngle / 180);
+          const x2 = 70 + 60 * Math.cos(Math.PI * endAngle / 180);
+          const y2 = 70 + 60 * Math.sin(Math.PI * endAngle / 180);
+          
+          // Fix for 100% single slice
+          const isFullCircle = data.length === 1 || sliceAngle === 360;
+          
+          let pathData;
+          if (isFullCircle) {
+             pathData = `M 70 10 A 60 60 0 1 1 69.99 10 Z`; // Draw full circle
+          } else {
+             const largeArcFlag = sliceAngle > 180 ? 1 : 0;
+             pathData = `M 70 70 L ${x1} ${y1} A 60 60 0 ${largeArcFlag} 1 ${x2} ${y2} Z`;
+          }
+
+          const path = <path key={index} d={pathData} fill={colors[index]} strokeWidth="0" />;
+          startAngle = endAngle;
+          return path;
+        })}
+        <circle cx="70" cy="70" r="45" fill="currentColor" className="text-transparent" />
+      </svg>
+      <div className="absolute text-center flex flex-col items-center justify-center" style={{ color: textColor }}>
+         <span className="text-3xl font-bold tracking-tighter">{centerLabel || total}</span>
+         <span className="text-[10px] uppercase tracking-widest opacity-60">{centerSubLabel || 'Kamar'}</span>
+      </div>
+    </div>
+  );
+};
+
+// --- Main Application Component ---
+export default function App() {
+  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [activeTab, setActiveTab] = useState('denah');
+  const [selectedRoom, setSelectedRoom] = useState(null);
+  const [activeFloor, setActiveFloor] = useState(1);
+  const [financePeriod, setFinancePeriod] = useState('bulanan');
+  const [forecastDate, setForecastDate] = useState('');
+
+  // --- Theme Configuration (iOS/Real Estate Style) ---
+  const theme = {
+    bg: isDarkMode ? 'bg-[#1C1C1E]' : 'bg-[#F2F2F7]', 
+    bgCard: isDarkMode ? 'bg-[#2C2C2E]' : 'bg-white', 
+    textPrimary: isDarkMode ? 'text-white' : 'text-[#1C1C1E]',
+    textSecondary: isDarkMode ? 'text-[#8E8E93]' : 'text-[#8E8E93]', 
+    accent: 'text-[#FF9F0A]', 
+    accentBg: 'bg-[#FF9F0A]',
+    accentSoft: isDarkMode ? 'bg-[#FF9F0A]/20' : 'bg-[#FF9F0A]/10',
+    border: isDarkMode ? 'border-[#38383A]' : 'border-gray-100', 
+    success: 'text-[#30D158]', 
+    successBg: isDarkMode ? 'bg-[#30D158]/20' : 'bg-[#30D158]/10',
+    danger: 'text-[#FF453A]', 
+    dangerBg: isDarkMode ? 'bg-[#FF453A]/20' : 'bg-[#FF453A]/10',
+    navBar: isDarkMode ? 'bg-[#1C1C1E]/90' : 'bg-white/90',
+  };
+
+  // --- Data Initialization ---
+  const initialRooms = Array.from({ length: 20 }, (_, i) => i + 1)
+    .filter(num => num !== 10)
+    .map(num => {
+      const floor = num <= 9 ? 1 : 2;
+      const isAc = [2, 4, 6, 12, 15, 18].includes(num);
+      const price = isAc ? 10000000 : 8000000;
+      let tenantData = {};
+      
+      // Simulate occupied rooms
+      if ([1, 2, 4, 6, 8, 11, 13, 15, 17, 19].includes(num)) {
+          const endDate = num % 3 === 0 ? '2024-12-31' : (num % 2 === 0 ? '2024-06-30' : '2024-03-31');
+          tenantData = {
+              tenant: `Penyewa Unit ${num}`,
+              phone: `0812345678${num}`,
+              emergencyContact: `0811998877${num}`, 
+              status: 'occupied',
+              paid: num % 3 === 0 ? price : (num % 2 === 0 ? price / 2 : price - 500000),
+              startDate: '2024-01-01',
+              paidUntil: endDate,
+              leaseEndDate: endDate, 
+              tenantType: num % 2 !== 0 ? 'mahasiswa' : 'karyawan',
+              tenantDetail: num % 2 !== 0 ? 'Informatika 2022' : 'PT. Teknologi Maju',
+              paymentProofs: []
+          };
+      } else {
+          tenantData = { 
+            status: 'empty', paid: 0, price: price, paymentProofs: [],
+            emergencyContact: '', leaseEndDate: '' 
+          };
+      }
+
+      return {
+        id: num,
+        number: num.toString(),
+        floor: floor,
+        type: isAc ? 'ac' : 'non-ac',
+        price: price,
+        roomImage: null, // New field for room cover image
+        ...tenantData,
+      };
+    });
+
+  const [rooms, setRooms] = useState(initialRooms);
+  const [expenses, setExpenses] = useState([
+    { id: 1, title: 'Maintenance Air', amount: 350000, date: '2024-06-05', category: 'Perbaikan' },
+    { id: 2, title: 'Token Listrik Utama', amount: 500000, date: '2024-06-10', category: 'Listrik' },
+  ]);
+  const [newExpense, setNewExpense] = useState({ title: '', amount: '', category: 'Umum' });
+
+  // --- Logic Helpers ---
+  const handleRoomUpdate = (updatedRoom) => {
+    if (updatedRoom.type === 'ac') updatedRoom.price = 10000000;
+    if (updatedRoom.type === 'non-ac') updatedRoom.price = 8000000;
+    if (!updatedRoom.tenant) {
+      updatedRoom.status = 'empty';
+      updatedRoom.paid = 0; updatedRoom.tenantType = ''; updatedRoom.tenantDetail = '';
+      updatedRoom.startDate = ''; updatedRoom.paidUntil = ''; updatedRoom.phone = '';
+      updatedRoom.emergencyContact = ''; updatedRoom.leaseEndDate = '';
+    } else {
+      updatedRoom.status = 'occupied';
+    }
+    setRooms(rooms.map(r => r.id === updatedRoom.id ? updatedRoom : r));
+    setSelectedRoom(null);
+  };
+
+  const handleFileUpload = (e) => {
+      const files = Array.from(e.target.files);
+      const newProofs = files.map(file => ({
+          id: Date.now() + Math.random(),
+          name: file.name,
+          date: new Date().toLocaleDateString('id-ID'),
+          url: URL.createObjectURL(file) 
+      }));
+      setSelectedRoom({...selectedRoom, paymentProofs: [...selectedRoom.paymentProofs, ...newProofs]});
+  };
+
+  // New function for Room Cover Image
+  const handleRoomImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const imageUrl = URL.createObjectURL(file);
+      setSelectedRoom({ ...selectedRoom, roomImage: imageUrl });
+    }
+  };
+
+  const addExpense = () => {
+    if (!newExpense.title || !newExpense.amount) return;
+    const expense = {
+      id: Date.now(),
+      title: newExpense.title,
+      amount: parseInt(newExpense.amount),
+      date: new Date().toISOString().split('T')[0],
+      category: newExpense.category
+    };
+    setExpenses([expense, ...expenses]);
+    setNewExpense({ title: '', amount: '', category: 'Umum' });
+  };
+
+  // --- Statistics & Forecasting Logic ---
+  const totalPotentialIncome = useMemo(() => rooms.reduce((acc, curr) => acc + curr.price, 0), [rooms]);
+  const totalReceivedIncome = useMemo(() => rooms.reduce((acc, curr) => acc + curr.paid, 0), [rooms]);
+  const totalPendingIncome = totalPotentialIncome - totalReceivedIncome;
+  const totalExpenses = useMemo(() => expenses.reduce((acc, curr) => acc + curr.amount, 0), [expenses]);
+  
+  const acCount = rooms.filter(r => r.type === 'ac').length;
+  const nonAcCount = rooms.filter(r => r.type === 'non-ac').length;
+  const occupiedCount = rooms.filter(r => r.status === 'occupied').length;
+  const emptyCount = rooms.filter(r => r.status === 'empty').length;
+
+  const nearestVacancyDate = useMemo(() => {
+    if (emptyCount > 0) return 'Sekarang';
+    const leaseEndDates = rooms
+      .filter(r => r.status === 'occupied' && r.leaseEndDate)
+      .map(r => new Date(r.leaseEndDate));
+    
+    if (leaseEndDates.length === 0) return 'Belum ditentukan';
+    const sortedDates = leaseEndDates.sort((a, b) => a - b);
+    const now = new Date();
+    const upcomingDate = sortedDates.find(d => d >= now) || sortedDates[sortedDates.length - 1];
+    return upcomingDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  }, [rooms, emptyCount]);
+
+  const getProjectedAvailability = (dateString) => {
+     if (!dateString) return emptyCount;
+     const targetDate = new Date(dateString);
+     const available = rooms.filter(r => {
+        if (r.status === 'empty') return true;
+        if (r.status === 'occupied' && r.leaseEndDate) {
+            const endDate = new Date(r.leaseEndDate);
+            return endDate < targetDate;
+        }
+        return false;
+     });
+     return available.length;
+  };
+
+  const projectedEmptyCount = forecastDate ? getProjectedAvailability(forecastDate) : null;
+
+  // --- Render Views ---
+
+  // 1. Grid Denah (Home Screen)
+  const renderDenah = () => {
+    const filteredRooms = rooms.filter(room => room.floor === activeFloor);
+    
+    return (
+      <div className={`p-5 pb-24 ${theme.bg} min-h-screen`}>
+        {/* Header Section */}
+        <div className="mb-6 pt-2">
+          <p className={`${theme.textSecondary} text-sm font-medium mb-1`}>Selamat Datang, Admin</p>
+          <h1 className={`text-3xl font-bold ${theme.textPrimary} tracking-tight`}>
+            KOS Kita Reulet
+          </h1>
+        </div>
+
+        {/* Search Bar */}
+        <div className={`flex items-center gap-3 p-3 rounded-2xl mb-6 shadow-sm border ${theme.border} ${theme.bgCard}`}>
+          <Search size={20} className={theme.textSecondary} />
+          <input 
+            type="text" 
+            placeholder="Cari kamar atau penyewa..." 
+            className={`bg-transparent w-full text-sm focus:outline-none ${theme.textPrimary} placeholder:${theme.textSecondary}`}
+          />
+          <div className={`p-1.5 rounded-lg ${theme.accentBg} text-white`}>
+            <Filter size={16} />
+          </div>
+        </div>
+
+        {/* Floor Pills (Categories) */}
+        <div className="flex gap-3 mb-6 overflow-x-auto pb-2 scrollbar-hide">
+          {[1, 2].map((floor) => (
+            <button
+              key={floor}
+              onClick={() => setActiveFloor(floor)}
+              className={`px-6 py-2.5 rounded-full text-sm font-semibold whitespace-nowrap transition-all shadow-sm
+                ${activeFloor === floor 
+                  ? `${theme.accentBg} text-white` 
+                  : `${theme.bgCard} ${theme.textSecondary} border ${theme.border}`
+                }`}
+            >
+              Lantai {floor}
+            </button>
+          ))}
+        </div>
+
+        {/* Property Cards */}
+        <div className="grid grid-cols-2 gap-4">
+          {filteredRooms.map((room) => {
+            const isOccupied = room.status === 'occupied';
+            const isFullyPaid = room.paid >= room.price;
+            const monthsLate = calculateMonthsLate(room.startDate, room.paidUntil);
+            const isLate = isOccupied && !isFullyPaid && monthsLate > 2;
+
+            return (
+              <div 
+                key={room.id} 
+                onClick={() => setSelectedRoom({...room})}
+                className={`relative overflow-hidden rounded-3xl ${theme.bgCard} shadow-[0_8px_30px_rgb(0,0,0,0.04)] border ${theme.border} group active:scale-95 transition-transform duration-200`}
+              >
+                {/* Image Placeholder/Cover Area */}
+                <div className={`h-28 w-full relative ${isOccupied ? 'bg-gray-200' : 'bg-gray-100'}`}>
+                  {room.roomImage ? (
+                     <img src={room.roomImage} alt={`Kamar ${room.number}`} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center opacity-10">
+                       <Home size={48} className="text-gray-500" />
+                    </div>
+                  )}
+
+                  {/* Gradient Overlay for Text Readability if Image exists */}
+                  {room.roomImage && <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent"></div>}
+
+                  {/* Status Badge */}
+                  <div className="absolute top-3 left-3 z-10">
+                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider backdrop-blur-md shadow-sm
+                        ${isOccupied 
+                            ? (isFullyPaid ? 'bg-blue-500/90 text-white' : 'bg-rose-500/90 text-white') 
+                            : 'bg-emerald-500/90 text-white'}
+                     `}>
+                        {isOccupied ? (isFullyPaid ? 'Lunas' : 'Belum') : 'Available'}
+                     </span>
+                  </div>
+                  {/* Favorite/Icon */}
+                  <div className="absolute top-3 right-3 z-10">
+                    <div className="bg-white/20 backdrop-blur-md p-1.5 rounded-full text-white shadow-sm border border-white/20">
+                        {room.type === 'ac' ? <Wind size={12} /> : <Home size={12} />}
+                    </div>
+                  </div>
+                  
+                  {/* Alert Overlay */}
+                  {isLate && (
+                    <div className="absolute inset-0 bg-rose-500/40 flex items-center justify-center backdrop-blur-[2px] z-20">
+                         <span className="bg-rose-600 text-white text-[10px] font-bold px-2 py-1 rounded-md shadow-sm flex items-center gap-1 border border-white/20">
+                            <AlertTriangle size={10} /> Telat {monthsLate} Bln
+                         </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Details */}
+                <div className="p-4">
+                  <div className="flex justify-between items-end mb-1">
+                    <h3 className={`text-lg font-bold ${theme.textPrimary}`}>No. {room.number}</h3>
+                    <div className="flex text-amber-400">
+                        <span className="text-[10px] text-gray-400 font-medium">4.8</span>
+                        <span className="text-[10px]">★</span>
+                    </div>
+                  </div>
+                  
+                  <p className={`text-xs ${theme.textSecondary} mb-3 truncate`}>
+                    {isOccupied ? room.tenant : 'Siap Huni'}
+                  </p>
+
+                  <div className="flex items-center justify-between mt-2 pt-2 border-t border-gray-100/10">
+                    <span className={`text-sm font-semibold ${theme.textPrimary}`}>
+                        {formatRupiah(room.price / 1000000)}jt<span className={`text-[10px] font-normal ${theme.textSecondary}`}>/th</span>
+                    </span>
+                    <button className={`p-1.5 rounded-full ${theme.accentBg} text-white`}>
+                        <ArrowUpRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  // 2. Finance View (Explore Style)
+  const renderFinance = () => (
+    <div className={`p-5 pb-24 ${theme.bg} min-h-screen`}>
+       <div className="flex justify-between items-center mb-6 pt-2">
+         <h1 className={`text-2xl font-bold ${theme.textPrimary}`}>Financial & Stats</h1>
+         <div className={`flex items-center gap-2 ${theme.bgCard} rounded-full px-3 py-1 border ${theme.border}`}>
+            <span className={`text-xs font-medium ${theme.textSecondary}`}>{financePeriod}</span>
+            <Filter size={12} className={theme.textSecondary} />
+         </div>
+       </div>
+
+       {/* Balance Card */}
+       <div className={`rounded-3xl p-6 mb-6 shadow-xl relative overflow-hidden text-white bg-gradient-to-br from-[#1C1C1E] to-[#3A3A3C]`}>
+          <div className="absolute top-0 right-0 p-3 opacity-10">
+             <DollarSign size={120} />
+          </div>
+          <p className="text-gray-400 text-sm mb-1 font-medium">Total Dana Masuk</p>
+          <h2 className="text-4xl font-bold mb-6 tracking-tight">{formatRupiah(totalReceivedIncome)}</h2>
+          
+          <div className="grid grid-cols-2 gap-4">
+             <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3">
+                <div className="flex items-center gap-2 mb-1 text-rose-300">
+                   <Wrench size={14} /> <span className="text-xs">Keluar</span>
+                </div>
+                <p className="font-semibold">{formatRupiah(totalExpenses)}</p>
+             </div>
+             <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3">
+                <div className="flex items-center gap-2 mb-1 text-orange-300">
+                   <Calendar size={14} /> <span className="text-xs">Tertunda</span>
+                </div>
+                <p className="font-semibold">{formatRupiah(totalPendingIncome)}</p>
+             </div>
+          </div>
+       </div>
+
+       {/* Statistik Okupansi (Terisi vs Kosong) */}
+       <div className={`${theme.bgCard} rounded-3xl p-6 mb-6 shadow-sm border ${theme.border}`}>
+         <div className="flex justify-between items-center mb-4">
+            <h3 className={`font-bold ${theme.textPrimary}`}>Status Okupansi</h3>
+            <Users size={20} className={theme.textSecondary} />
+         </div>
+         <div className="flex items-center justify-around">
+            <DonutChart 
+                data={[
+                    { value: occupiedCount, type: 'occupied' },
+                    { value: emptyCount, type: 'empty' }
+                ]}
+                colors={isDarkMode ? ['#0A84FF', '#30D158'] : ['#007AFF', '#34C759']}
+                textColor={isDarkMode ? 'white' : 'black'}
+                centerLabel={emptyCount}
+                centerSubLabel="Tersedia"
+            />
+            <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                    <div className={`w-3 h-3 rounded-full ${isDarkMode ? 'bg-[#30D158]' : 'bg-[#34C759]'} shadow-sm`}></div>
+                    <div>
+                        <p className={`text-xs ${theme.textSecondary}`}>Tersedia (Kosong)</p>
+                        <p className={`font-bold ${theme.textPrimary}`}>{emptyCount} Unit</p>
+                    </div>
+                </div>
+                <div className="flex items-center gap-3">
+                    <div className={`w-3 h-3 rounded-full ${isDarkMode ? 'bg-[#0A84FF]' : 'bg-[#007AFF]'} shadow-sm`}></div>
+                    <div>
+                        <p className={`text-xs ${theme.textSecondary}`}>Terisi</p>
+                        <p className={`font-bold ${theme.textPrimary}`}>{occupiedCount} Unit</p>
+                    </div>
+                </div>
+            </div>
+         </div>
+       </div>
+       
+       {/* Forecasting Tool */}
+       <div className={`${theme.bgCard} rounded-3xl p-6 mb-6 shadow-sm border ${theme.border}`}>
+          <div className="flex items-center gap-2 mb-4">
+             <Clock size={20} className={theme.accent} />
+             <h3 className={`font-bold ${theme.textPrimary}`}>Prediksi Ketersediaan</h3>
+          </div>
+          
+          <div className="space-y-4">
+             {/* Nearest Vacancy */}
+             <div className={`p-4 rounded-2xl ${theme.bg} border ${theme.border} flex justify-between items-center`}>
+                <span className={`text-xs font-bold ${theme.textSecondary}`}>Kamar Kosong Terdekat</span>
+                <span className={`text-sm font-bold ${theme.success}`}>{nearestVacancyDate}</span>
+             </div>
+
+             {/* Forecast Input */}
+             <div>
+                <label className={`text-[10px] uppercase font-bold ${theme.textSecondary} mb-2 block`}>Cek Ketersediaan pada Tanggal:</label>
+                <div className="flex gap-2">
+                    <input 
+                        type="date" 
+                        className={`w-full p-3 rounded-xl text-sm ${theme.bg} ${theme.textPrimary} border ${theme.border} focus:outline-none`}
+                        value={forecastDate}
+                        onChange={(e) => setForecastDate(e.target.value)}
+                    />
+                </div>
+                {forecastDate && (
+                    <div className={`mt-3 p-3 rounded-xl ${theme.accentSoft} flex items-center justify-between animate-in fade-in zoom-in duration-300`}>
+                        <span className={`text-xs ${theme.accent} font-medium`}>Prediksi Tersedia:</span>
+                        <span className={`text-lg font-bold ${theme.accent}`}>{projectedEmptyCount} Kamar</span>
+                    </div>
+                )}
+             </div>
+          </div>
+       </div>
+
+       {/* Chart Tipe Kamar (AC vs Non) */}
+       <div className={`${theme.bgCard} rounded-3xl p-6 mb-6 shadow-sm border ${theme.border}`}>
+         <h3 className={`font-bold ${theme.textPrimary} mb-4`}>Distribusi Tipe Kamar</h3>
+         <div className="flex items-center gap-4">
+             <div className="w-full">
+                 <div className="flex justify-between mb-1">
+                    <span className={`text-xs ${theme.textSecondary}`}>AC</span>
+                    <span className={`text-xs font-bold ${theme.textPrimary}`}>{acCount}</span>
+                 </div>
+                 <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-blue-500" style={{ width: `${(acCount / rooms.length) * 100}%` }}></div>
+                 </div>
+             </div>
+             <div className="w-full">
+                 <div className="flex justify-between mb-1">
+                    <span className={`text-xs ${theme.textSecondary}`}>Non-AC</span>
+                    <span className={`text-xs font-bold ${theme.textPrimary}`}>{nonAcCount}</span>
+                 </div>
+                 <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-orange-500" style={{ width: `${(nonAcCount / rooms.length) * 100}%` }}></div>
+                 </div>
+             </div>
+         </div>
+       </div>
+
+    </div>
+  );
+
+  // 3. Expenses View
+  const renderExpenses = () => (
+    <div className={`p-5 pb-24 ${theme.bg} min-h-screen`}>
+      <h1 className={`text-2xl font-bold ${theme.textPrimary} mb-6 pt-2`}>Expenses</h1>
+      
+      {/* Input Card */}
+      <div className={`${theme.bgCard} p-5 rounded-3xl shadow-sm border ${theme.border} mb-6`}>
+         <p className={`text-xs font-bold uppercase tracking-wide ${theme.textSecondary} mb-4`}>Tambah Pengeluaran</p>
+         <div className="space-y-4">
+            <input 
+                type="text" 
+                placeholder="Nama keperluan..." 
+                className={`w-full p-4 rounded-2xl ${theme.bg} ${theme.textPrimary} text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/50 transition-all`}
+                value={newExpense.title}
+                onChange={(e) => setNewExpense({...newExpense, title: e.target.value})}
+            />
+            <div className="flex gap-3">
+                <input 
+                    type="number" 
+                    placeholder="Nominal (Rp)..." 
+                    className={`w-full p-4 rounded-2xl ${theme.bg} ${theme.textPrimary} text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/50 transition-all`}
+                    value={newExpense.amount}
+                    onChange={(e) => setNewExpense({...newExpense, amount: e.target.value})}
+                />
+                <button 
+                    onClick={addExpense}
+                    className={`${theme.accentBg} text-white p-4 rounded-2xl hover:opacity-90 active:scale-95 transition-all shadow-lg shadow-orange-500/30`}
+                >
+                    <Plus size={24} />
+                </button>
+            </div>
+         </div>
+      </div>
+
+      <div className="space-y-3">
+         {expenses.map((exp) => (
+             <div key={exp.id} className={`${theme.bgCard} p-4 rounded-2xl flex justify-between items-center shadow-sm border ${theme.border}`}>
+                <div className="flex items-center gap-4">
+                    <div className={`p-3 rounded-2xl ${theme.dangerBg}`}>
+                        <Wrench size={20} className={theme.danger} />
+                    </div>
+                    <div>
+                        <p className={`font-bold ${theme.textPrimary}`}>{exp.title}</p>
+                        <p className={`text-xs ${theme.textSecondary}`}>{exp.date} • {exp.category}</p>
+                    </div>
+                </div>
+                <p className={`font-bold ${theme.danger}`}>-{formatRupiah(exp.amount)}</p>
+             </div>
+         ))}
+      </div>
+    </div>
+  );
+
+  // 4. Property Detail Modal (The "Real Estate" Detail View)
+  const renderDetailModal = () => {
+     if (!selectedRoom) return null;
+     const isPaidOff = selectedRoom.paid >= selectedRoom.price;
+
+     return (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center pointer-events-none">
+            {/* Backdrop */}
+            <div 
+                className="absolute inset-0 bg-black/40 backdrop-blur-sm pointer-events-auto transition-opacity"
+                onClick={() => setSelectedRoom(null)}
+            ></div>
+
+            {/* Modal Card */}
+            <div className={`${theme.bgCard} w-full max-w-md h-[92vh] sm:h-[85vh] rounded-t-[40px] sm:rounded-[40px] shadow-2xl overflow-hidden flex flex-col pointer-events-auto animate-in slide-in-from-bottom-20 duration-300 relative`}>
+                
+                {/* Hero Image Section with Upload Feature */}
+                <div className="relative h-64 bg-gray-200 shrink-0 group">
+                    {selectedRoom.roomImage ? (
+                       <img src={selectedRoom.roomImage} alt="Room" className="w-full h-full object-cover" />
+                    ) : (
+                       <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-gray-300 to-gray-400">
+                          <Home size={64} className="text-white/30" />
+                       </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent"></div>
+                    
+                    {/* Upload Button Overlay */}
+                    <label className="absolute bottom-20 right-6 bg-black/30 hover:bg-black/50 text-white p-2.5 rounded-full cursor-pointer backdrop-blur-md border border-white/20 transition-all active:scale-95 z-30">
+                        <Camera size={20} />
+                        <input type="file" accept="image/*" className="hidden" onChange={handleRoomImageUpload} />
+                    </label>
+
+                    {/* Top Buttons */}
+                    <div className="absolute top-4 left-4 right-4 flex justify-between items-center z-30">
+                        <div className="bg-white/20 backdrop-blur-md px-3 py-1.5 rounded-full text-white text-xs font-bold border border-white/10">
+                            Lantai {selectedRoom.floor}
+                        </div>
+                        <button onClick={() => setSelectedRoom(null)} className="bg-white/20 backdrop-blur-md p-2 rounded-full text-white border border-white/10 hover:bg-white/30 transition-colors">
+                            <X size={20} />
+                        </button>
+                    </div>
+
+                    {/* Title Overlay */}
+                    <div className="absolute bottom-6 left-6 text-white z-20">
+                        <h2 className="text-3xl font-bold tracking-tight mb-1">Kamar {selectedRoom.number}</h2>
+                        <div className="flex items-center gap-2 text-white/80 text-sm">
+                            <MapPin size={14} />
+                            <span>KOS Kita Reulet, Aceh</span>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Scrollable Content */}
+                <div className={`flex-1 overflow-y-auto p-6 space-y-8 ${theme.bgCard}`}>
+                    
+                    {/* Features / Details Icons */}
+                    <div className="flex justify-between items-center">
+                         <div className="flex gap-4">
+                            <div className="flex flex-col items-center gap-1">
+                                <div className={`p-3 rounded-2xl ${selectedRoom.type === 'ac' ? theme.infoBg : theme.bg} border ${theme.border}`}>
+                                    <Wind size={20} className={selectedRoom.type === 'ac' ? theme.info : theme.textSecondary} />
+                                </div>
+                                <span className={`text-[10px] font-medium ${theme.textSecondary}`}>AC</span>
+                            </div>
+                            <div className="flex flex-col items-center gap-1">
+                                <div className={`p-3 rounded-2xl ${theme.bg} border ${theme.border}`}>
+                                    <Bed size={20} className={theme.textSecondary} />
+                                </div>
+                                <span className={`text-[10px] font-medium ${theme.textSecondary}`}>Kasur</span>
+                            </div>
+                            <div className="flex flex-col items-center gap-1">
+                                <div className={`p-3 rounded-2xl ${theme.bg} border ${theme.border}`}>
+                                    <User size={20} className={theme.textSecondary} />
+                                </div>
+                                <span className={`text-[10px] font-medium ${theme.textSecondary}`}>1 Org</span>
+                            </div>
+                         </div>
+                         <div className="text-right">
+                             <p className={`text-xs ${theme.textSecondary}`}>Harga Sewa</p>
+                             <p className={`text-xl font-bold ${theme.accent}`}>{formatRupiah(selectedRoom.price)}</p>
+                         </div>
+                    </div>
+
+                    {/* Room Type Selection */}
+                    <div>
+                        <h3 className={`font-bold mb-3 ${theme.textPrimary}`}>Tipe & Fasilitas</h3>
+                        <div className="grid grid-cols-2 gap-3">
+                            {['non-ac', 'ac'].map((type) => (
+                                <button
+                                    key={type}
+                                    onClick={() => setSelectedRoom({...selectedRoom, type})}
+                                    className={`p-4 rounded-2xl border text-left transition-all relative overflow-hidden
+                                        ${selectedRoom.type === type 
+                                            ? `${theme.accent} border-orange-500 bg-orange-50 dark:bg-orange-500/10` 
+                                            : `${theme.textSecondary} ${theme.border} bg-transparent`
+                                        }`}
+                                >
+                                    <span className="text-xs font-bold uppercase block mb-1">{type === 'ac' ? 'Full AC' : 'Standard'}</span>
+                                    <span className="text-sm font-medium">{type === 'ac' ? '10 Juta' : '8 Juta'}</span>
+                                    {selectedRoom.type === type && <div className="absolute top-0 right-0 p-2"><Check size={16} /></div>}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Tenant Info Form */}
+                    <div className="space-y-4">
+                         <h3 className={`font-bold ${theme.textPrimary}`}>Informasi Penyewa</h3>
+                         <div className={`space-y-3`}>
+                             <div className={`${theme.bg} p-4 rounded-2xl border ${theme.border} flex items-center gap-3`}>
+                                 <User size={18} className={theme.textSecondary} />
+                                 <div className="w-full">
+                                    <label className={`text-[10px] uppercase font-bold ${theme.textSecondary} block`}>Nama Lengkap</label>
+                                    <input 
+                                        className={`w-full bg-transparent text-sm font-semibold ${theme.textPrimary} focus:outline-none`}
+                                        placeholder="Belum ada penyewa"
+                                        value={selectedRoom.tenant || ''}
+                                        onChange={(e) => setSelectedRoom({...selectedRoom, tenant: e.target.value})}
+                                    />
+                                 </div>
+                             </div>
+                             
+                             {/* Phone Inputs Section */}
+                             <div className="grid grid-cols-1 gap-3">
+                                <div className={`${theme.bg} p-4 rounded-2xl border ${theme.border} flex items-center gap-3`}>
+                                    <Phone size={18} className={theme.success} />
+                                    <div className="w-full">
+                                        <label className={`text-[10px] uppercase font-bold ${theme.textSecondary} block`}>No. HP Penyewa</label>
+                                        <input 
+                                            type="tel"
+                                            className={`w-full bg-transparent text-sm font-semibold ${theme.textPrimary} focus:outline-none`}
+                                            placeholder="08..."
+                                            value={selectedRoom.phone || ''}
+                                            onChange={(e) => setSelectedRoom({...selectedRoom, phone: e.target.value})}
+                                        />
+                                    </div>
+                                </div>
+                                <div className={`${theme.bg} p-4 rounded-2xl border ${theme.border} flex items-center gap-3 relative overflow-hidden`}>
+                                    <div className={`absolute left-0 top-0 bottom-0 w-1 ${theme.dangerBg} ${theme.danger}`}></div>
+                                    <AlertTriangle size={18} className={theme.danger} />
+                                    <div className="w-full">
+                                        <label className={`text-[10px] uppercase font-bold ${theme.danger} block`}>No. Kontak Darurat (Keluarga)</label>
+                                        <input 
+                                            type="tel"
+                                            className={`w-full bg-transparent text-sm font-semibold ${theme.textPrimary} focus:outline-none`}
+                                            placeholder="08... (Wajib)"
+                                            value={selectedRoom.emergencyContact || ''}
+                                            onChange={(e) => setSelectedRoom({...selectedRoom, emergencyContact: e.target.value})}
+                                        />
+                                    </div>
+                                </div>
+                             </div>
+
+                             <div className="grid grid-cols-2 gap-3 mt-2">
+                                 <div className={`${theme.bg} p-4 rounded-2xl border ${theme.border}`}>
+                                     <label className={`text-[10px] uppercase font-bold ${theme.textSecondary} mb-1 block`}>Tgl Masuk</label>
+                                     <input type="date" className={`w-full bg-transparent text-xs font-semibold ${theme.textPrimary} focus:outline-none`} value={selectedRoom.startDate || ''} onChange={(e) => setSelectedRoom({...selectedRoom, startDate: e.target.value})} />
+                                 </div>
+                                 <div className={`${theme.bg} p-4 rounded-2xl border ${theme.border}`}>
+                                     <label className={`text-[10px] uppercase font-bold ${theme.textSecondary} mb-1 block`}>Rencana Keluar</label>
+                                     <input type="date" className={`w-full bg-transparent text-xs font-semibold ${theme.textPrimary} focus:outline-none`} value={selectedRoom.leaseEndDate || ''} onChange={(e) => setSelectedRoom({...selectedRoom, leaseEndDate: e.target.value})} />
+                                 </div>
+                             </div>
+                         </div>
+                         
+                         {selectedRoom.tenant && (
+                            <div className={`${theme.bg} p-4 rounded-2xl border ${theme.border}`}>
+                                <div className="flex gap-4 mb-3">
+                                    {['mahasiswa', 'karyawan'].map((type) => (
+                                        <label key={type} className="flex items-center gap-2 cursor-pointer">
+                                            <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${selectedRoom.tenantType === type ? 'border-orange-500' : 'border-gray-400'}`}>
+                                                {selectedRoom.tenantType === type && <div className="w-2 h-2 rounded-full bg-orange-500"></div>}
+                                            </div>
+                                            <span className={`text-xs capitalize ${theme.textPrimary}`}>{type}</span>
+                                            <input type="radio" className="hidden" checked={selectedRoom.tenantType === type} onChange={() => setSelectedRoom({...selectedRoom, tenantType: type})} />
+                                        </label>
+                                    ))}
+                                </div>
+                                <input 
+                                    className={`w-full bg-transparent text-sm border-b ${theme.border} pb-2 focus:outline-none ${theme.textPrimary}`}
+                                    placeholder={selectedRoom.tenantType === 'mahasiswa' ? "Info Prodi & Angkatan..." : "Info Perusahaan..."}
+                                    value={selectedRoom.tenantDetail || ''}
+                                    onChange={(e) => setSelectedRoom({...selectedRoom, tenantDetail: e.target.value})}
+                                />
+                            </div>
+                         )}
+                    </div>
+
+                    {/* Payment Section */}
+                    <div className={`${theme.bg} p-5 rounded-3xl border ${theme.border}`}>
+                        <div className="flex justify-between items-center mb-4">
+                             <h3 className={`font-bold ${theme.textPrimary}`}>Pembayaran</h3>
+                             <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase ${isPaidOff ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                                {isPaidOff ? 'Lunas' : 'Belum Lunas'}
+                             </span>
+                        </div>
+                        
+                        <div className="mb-4">
+                             <label className={`text-[10px] uppercase font-bold ${theme.textSecondary} mb-1 block`}>Lunas Sampai Tanggal</label>
+                             <input type="date" className={`w-full bg-transparent text-sm font-semibold ${theme.textPrimary} border-b ${theme.border} pb-1 focus:outline-none`} value={selectedRoom.paidUntil || ''} onChange={(e) => setSelectedRoom({...selectedRoom, paidUntil: e.target.value})} />
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                            <span className={`text-sm ${theme.textSecondary}`}>Total Terbayar</span>
+                            <div className="flex items-center gap-2">
+                                <span className={`text-sm font-bold ${theme.textSecondary}`}>Rp</span>
+                                <input 
+                                    type="number"
+                                    className={`bg-transparent text-right w-32 font-bold text-lg ${theme.textPrimary} focus:outline-none`}
+                                    value={selectedRoom.paid || 0}
+                                    onChange={(e) => setSelectedRoom({...selectedRoom, paid: parseInt(e.target.value) || 0})}
+                                />
+                            </div>
+                        </div>
+                        {/* Progress Bar */}
+                        <div className="w-full h-2 bg-gray-200 rounded-full mt-3 overflow-hidden">
+                            <div 
+                                className={`h-full rounded-full ${isPaidOff ? 'bg-green-500' : 'bg-orange-500'}`}
+                                style={{ width: `${Math.min(100, (selectedRoom.paid / selectedRoom.price) * 100)}%` }}
+                            ></div>
+                        </div>
+                        <div className="flex justify-between mt-2 text-[10px] text-gray-500">
+                             <span>0%</span>
+                             <span>Target: {formatRupiah(selectedRoom.price)}</span>
+                        </div>
+                    </div>
+                    
+                    {/* Payment Proofs */}
+                     <div>
+                        <div className="flex justify-between items-center mb-3">
+                            <h3 className={`font-bold ${theme.textPrimary}`}>Bukti Transfer</h3>
+                            <label className={`text-xs ${theme.accent} font-bold cursor-pointer flex items-center gap-1`}>
+                                <Plus size={14} /> Upload
+                                <input type="file" className="hidden" onChange={handleFileUpload} />
+                            </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            {selectedRoom.paymentProofs && selectedRoom.paymentProofs.map(proof => (
+                                <div key={proof.id} className={`${theme.bg} p-2 rounded-xl border ${theme.border} flex items-center gap-2 relative group`}>
+                                    <div className="bg-orange-100 p-1.5 rounded-lg text-orange-600">
+                                        <FileText size={14} />
+                                    </div>
+                                    <div className="overflow-hidden">
+                                        <p className={`text-[10px] font-bold truncate ${theme.textPrimary}`}>{proof.name}</p>
+                                        <p className={`text-[9px] ${theme.textSecondary}`}>{proof.date}</p>
+                                    </div>
+                                    {/* Delete Button (visible on hover/active) */}
+                                    <button 
+                                        onClick={() => setSelectedRoom({...selectedRoom, paymentProofs: selectedRoom.paymentProofs.filter(p => p.id !== proof.id)})}
+                                        className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full p-0.5 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity"
+                                    >
+                                        <X size={10} />
+                                    </button>
+                                </div>
+                            ))}
+                            {(!selectedRoom.paymentProofs || selectedRoom.paymentProofs.length === 0) && (
+                                <p className={`col-span-2 text-center text-xs ${theme.textSecondary} py-4 italic`}>Belum ada file.</p>
+                            )}
+                        </div>
+                     </div>
+
+                    <div className="pb-24"></div> 
+                </div>
+
+                {/* Sticky Bottom Action */}
+                <div className={`absolute bottom-0 w-full p-4 ${theme.bgCard} border-t ${theme.border} backdrop-blur-xl bg-opacity-90`}>
+                     <button 
+                        onClick={() => handleRoomUpdate(selectedRoom)}
+                        className={`w-full ${theme.accentBg} text-white font-bold py-4 rounded-2xl shadow-xl shadow-orange-500/20 active:scale-95 transition-transform`}
+                     >
+                        Simpan Perubahan
+                     </button>
+                </div>
+            </div>
+        </div>
+     );
+  };
+
+
+  return (
+    <div className={`font-sans max-w-md mx-auto relative shadow-2xl overflow-hidden transition-colors duration-300 ${theme.bg}`}>
+      
+      {/* Views */}
+      {activeTab === 'denah' && renderDenah()}
+      {activeTab === 'keuangan' && renderFinance()}
+      {activeTab === 'pengeluaran' && renderExpenses()}
+
+      {/* Modal */}
+      {renderDetailModal()}
+
+      {/* Modern Floating Bottom Nav */}
+      <div className="fixed bottom-6 left-0 right-0 max-w-md mx-auto px-6 z-40 pointer-events-none">
+          <div className={`pointer-events-auto flex justify-around items-center py-4 px-2 rounded-[32px] shadow-[0_8px_40px_rgba(0,0,0,0.12)] border ${theme.border} backdrop-blur-xl ${theme.navBar}`}>
+              <button onClick={() => setActiveTab('denah')} className={`flex flex-col items-center gap-1 w-16 transition-all ${activeTab === 'denah' ? theme.accent : theme.textSecondary}`}>
+                  <Home size={24} strokeWidth={activeTab === 'denah' ? 2.5 : 2} fill={activeTab === 'denah' ? "currentColor" : "none"} className={activeTab === 'denah' ? "scale-110" : "scale-100"} />
+              </button>
+              <button onClick={() => setActiveTab('keuangan')} className={`flex flex-col items-center gap-1 w-16 transition-all ${activeTab === 'keuangan' ? theme.accent : theme.textSecondary}`}>
+                  <PieChart size={24} strokeWidth={activeTab === 'keuangan' ? 2.5 : 2} />
+              </button>
+              <button onClick={() => setActiveTab('pengeluaran')} className={`flex flex-col items-center gap-1 w-16 transition-all ${activeTab === 'pengeluaran' ? theme.accent : theme.textSecondary}`}>
+                  <Wallet size={24} strokeWidth={activeTab === 'pengeluaran' ? 2.5 : 2} />
+              </button>
+              <div className="w-px h-6 bg-gray-200 mx-1"></div>
+              <button onClick={() => setIsDarkMode(!isDarkMode)} className={`flex flex-col items-center gap-1 w-10 transition-all ${theme.textSecondary}`}>
+                 {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
+              </button>
+          </div>
+      </div>
+      
+    </div>
+  );
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1053199679546",
+    "project_id": "kosreuletapp",
+    "storage_bucket": "kosreuletapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1053199679546:android:43dad9306808f7bf627503",
+        "android_client_info": {
+          "package_name": "com.kosreulet.kos_reulet_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBGPbR6nK22KbtuXyriwvZo0GAzwQ7wFJ4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
